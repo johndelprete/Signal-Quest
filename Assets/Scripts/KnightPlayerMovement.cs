@@ -3,8 +3,13 @@ using UnityEngine.InputSystem;
 
 public class KnightPlayerMovementPlayerMovement : MonoBehaviour
 {
-    public float moveSpeed = 4f;
-    public float stepInterval = 0.3f;
+    [Min(0f)] public float moveSpeed = 4f;
+
+    [Tooltip("Movement speed at which the walk animation plays at its original rate. Keep at 4 for your current animations.")]
+    [Min(0.01f)] public float animationReferenceSpeed = 4f;
+
+    [Tooltip("Seconds between footsteps at Animation Reference Speed.")]
+    [Min(0.01f)] public float stepInterval = 0.3f;
 
     private Rigidbody2D rb;
     private Animator animator;
@@ -25,52 +30,44 @@ public class KnightPlayerMovementPlayerMovement : MonoBehaviour
     void Update()
     {
         movement = Vector2.zero;
-
         Keyboard keyboard = Keyboard.current;
 
-        if (keyboard == null)
+        if (keyboard != null)
         {
-            return;
+            if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+                movement.y += 1;
+
+            if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+                movement.y -= 1;
+
+            if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+                movement.x -= 1;
+
+            if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+                movement.x += 1;
         }
 
-        if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
-        {
-            movement.y += 1;
-        }
-
-        if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
-        {
-            movement.y -= 1;
-        }
-
-        if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
-        {
-            movement.x -= 1;
-        }
-
-        if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
-        {
-            movement.x += 1;
-        }
-
+        // This already makes diagonal and straight keyboard movement equal.
         movement = movement.normalized;
 
-        if (movement != Vector2.zero)
+        if (movement != Vector2.zero && moveSpeed > 0f)
         {
             if (Mathf.Abs(movement.x) > Mathf.Abs(movement.y))
-            {
                 lastDirection = movement.x > 0 ? "Right" : "Left";
-            }
             else
-            {
                 lastDirection = movement.y > 0 ? "Up" : "Down";
-            }
+
+            // Example: Move Speed 5 / reference 4 = 1.25x walk playback.
+            float speedMultiplier = moveSpeed / Mathf.Max(0.01f, animationReferenceSpeed);
+            if (animator != null) animator.speed = speedMultiplier;
 
             PlayAnimation("Walk_" + lastDirection);
-            PlayFootsteps();
+            PlayFootsteps(speedMultiplier);
         }
         else
         {
+            // Idle stays at its original playback rate.
+            if (animator != null) animator.speed = 1f;
             PlayAnimation("Idle_" + lastDirection);
             stepTimer = 0f;
         }
@@ -78,31 +75,29 @@ public class KnightPlayerMovementPlayerMovement : MonoBehaviour
 
     void FixedUpdate()
     {
-        Vector2 newPosition =
-            rb.position + movement * moveSpeed * Time.fixedDeltaTime;
-
+        Vector2 newPosition = rb.position
+            + movement * Mathf.Max(0f, moveSpeed) * Time.fixedDeltaTime;
         rb.MovePosition(newPosition);
     }
 
     void PlayAnimation(string animationName)
     {
-        if (currentAnimation == animationName)
-        {
-            return;
-        }
-
+        if (animator == null || currentAnimation == animationName) return;
         currentAnimation = animationName;
         animator.Play(currentAnimation);
     }
 
-    void PlayFootsteps()
+    void PlayFootsteps(float speedMultiplier)
     {
-        stepTimer -= Time.deltaTime;
+        if (footstepAudio == null) return;
 
+        // Advance the footstep clock at the same rate as the walk animation.
+        // Audio pitch remains unchanged.
+        stepTimer -= Time.deltaTime * speedMultiplier;
         if (stepTimer <= 0f)
         {
             footstepAudio.Play();
-            stepTimer = stepInterval;
+            stepTimer = Mathf.Max(0.01f, stepInterval);
         }
     }
 }
