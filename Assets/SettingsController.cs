@@ -49,14 +49,29 @@ public class SettingsController : MonoBehaviour
         Screen.SetResolution(resolution.width, resolution.height, Screen.fullScreen);
     }
 
-    public void Back() {
-        if (SettingsState.openedFromGame) {
-            Time.timeScale = 1f;
-            Cursor.visible = true;
-            Cursor.lockState = CursorLockMode.None;
-        }
-        SceneManager.UnloadSceneAsync("Settings");
+    public void Back()
+{
+    SettingsState.isOpen = false;
+
+    if (SettingsState.openedFromGame)
+    {
+        // Return to the pause menu underneath Settings.
+        Time.timeScale = 0f;
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
     }
+    else
+    {
+        // Return to Main Menu normally.
+        Cursor.lockState = SettingsState.cursorWasLocked;
+        Cursor.visible = SettingsState.cursorWasVisible;
+    }
+
+    SettingsState.openedFromGame = false;
+
+    SceneManager.UnloadSceneAsync("Settings");
+}
 
     public AudioMixer audioMixer;
 
@@ -93,12 +108,12 @@ void SetMixerVolume(string mixerParameter, string saveKey, float volume)
     }
 
     void OnEnable()
-    {
-        SettingsState.isOpen = true;
+{
+    SettingsState.isOpen = true;
 
-        Cursor.visible = true;
-        Cursor.lockState = CursorLockMode.None;
-    }
+    Cursor.lockState = CursorLockMode.None;
+    Cursor.visible = true;
+}
 
     void OnDisable()
     {

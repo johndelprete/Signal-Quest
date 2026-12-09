@@ -6,6 +6,15 @@ public class MenuManager : MonoBehaviour
     public GameObject SettingsMenu;
     public AudioSource gameAudio;
 
+    [Header("Lesson Quiz UI")]
+public GameObject lessonQuestionPanel;
+public GameObject lessonFeedbackPanel;
+
+[Header("Boss Quiz UI")]
+public GameObject bossMultipleChoicePanel;
+public GameObject bossShortAnswerPanel;
+public GameObject bossFeedbackPanel;
+
     private bool paused;
 
     void Start()
@@ -15,6 +24,7 @@ public class MenuManager : MonoBehaviour
 
     void Update()
     {
+
         if (SettingsState.isOpen) {
             return;
         }
@@ -44,15 +54,18 @@ public class MenuManager : MonoBehaviour
     }
 
     public void Resume()
+{
+    SettingsMenu.SetActive(false);
+
+    Cursor.visible = true;
+    Cursor.lockState = CursorLockMode.None;
+
+    if (gameAudio != null)
     {
-        SettingsMenu.SetActive(false);
-        Cursor.visible = false;
-        Cursor.lockState = CursorLockMode.Locked;
-
-        if (gameAudio != null)
-            gameAudio.UnPause();
-
-        Time.timeScale = 1f;
-        paused = false;
+        gameAudio.UnPause();
     }
+
+    Time.timeScale = 1f;
+    paused = false;
+}
 }

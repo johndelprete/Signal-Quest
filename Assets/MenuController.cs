@@ -7,10 +7,18 @@ public class MenuController : MonoBehaviour
         SceneManager.LoadScene("Game");
     }
 
-    public void Settings() {
-        SettingsState.openedFromGame = false;
-        SceneManager.LoadScene("Settings", LoadSceneMode.Additive);
-    }
+    public void Settings()
+{
+    SettingsState.cursorWasVisible = Cursor.visible;
+    SettingsState.cursorWasLocked = Cursor.lockState;
+
+    SettingsState.openedFromGame = false;
+
+    SceneManager.LoadScene(
+        "Settings",
+        LoadSceneMode.Additive
+    );
+}
 
     public void Menu() {
         Time.timeScale = 1f;
