@@ -55,6 +55,10 @@ public sealed class SignalQuestBookUI : MonoBehaviour
     private TMP_Text pauseDescription;
     private TMP_Text resumeLabel;
     private TMP_Text quitLabel;
+    private Button saveButton;
+    private Button loadButton;
+    private TMP_Text saveStatus;
+    private PlayerData pendingLoad;
     private Slider masterSlider;
     private Slider musicSlider;
     private Slider effectsSlider;
@@ -172,7 +176,7 @@ public sealed class SignalQuestBookUI : MonoBehaviour
     private void Update()
     {
         ApplySoundLevels();
-        if (mapMusicActive) UpdateRealmMusic();
+        if (mapMusicActive && !(startingMap && pendingLoad != null)) UpdateRealmMusic();
         if (busy || Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
         string scene = SceneManager.GetActiveScene().name;
         if (scene == MapScene)
@@ -223,19 +227,24 @@ public sealed class SignalQuestBookUI : MonoBehaviour
 
     private IEnumerator EnterMap(bool loadSaved)
     {
+        if (!loadSaved) pendingLoad = null;
         busy = true;
         startingMap = true;
         SettingsState.isOpen = true;
         SettingsState.quizUIOpen = true;
         Time.timeScale = 1f;
-        LoadManager.loadSavedGame = loadSaved;
+        // The book already read/validated pendingLoad. Avoid deserializing twice.
+        LoadManager.loadSavedGame = loadSaved && pendingLoad == null;
         cover.gameObject.SetActive(false);
         spread.gameObject.SetActive(true);
         spread.anchoredPosition = Vector2.zero;
-        introLeft.SetActive(true);
-        introRight.SetActive(true);
-        settingsLeft.SetActive(false);
-        pauseRight.SetActive(false);
+        if (!loadSaved)
+        {
+            introLeft.SetActive(true);
+            introRight.SetActive(true);
+            settingsLeft.SetActive(false);
+            pauseRight.SetActive(false);
+        }
         AsyncOperation load = null;
         try { load = SceneManager.LoadSceneAsync(MapScene); }
         catch (System.Exception exception) { Debug.LogException(exception, this); }
@@ -243,8 +252,20 @@ public sealed class SignalQuestBookUI : MonoBehaviour
         {
             startingMap = false;
             busy = false;
-            SettingsState.isOpen = false;
-            SettingsState.quizUIOpen = false;
+            LoadManager.loadSavedGame = false;
+            pendingLoad = null;
+            if (ownsPause)
+            {
+                Time.timeScale = 0f;
+                SettingsState.isOpen = true;
+                SettingsState.quizUIOpen = true;
+            }
+            else
+            {
+                SettingsState.isOpen = false;
+                SettingsState.quizUIOpen = false;
+            }
+            saveStatus.text = "Could not open the Game scene.";
             yield break;
         }
         yield return load;
@@ -253,12 +274,39 @@ public sealed class SignalQuestBookUI : MonoBehaviour
         yield return null;
         SettingsState.isOpen = true;
         SettingsState.quizUIOpen = true;
+        if (loadSaved && pendingLoad != null)
+        {
+            Player loadedPlayer = FindAnyObjectByType<Player>();
+            if (loadedPlayer == null)
+            {
+                Debug.LogError("Signal Quest load: the Game scene needs its Player component.", this);
+                pendingLoad = null;
+                startingMap = false;
+                busy = false;
+                ownsPause = true;
+                previousTimeScale = 1f;
+                savedQuizOpen = false;
+                Time.timeScale = 0f;
+                PrepareSettings(true);
+                saveStatus.text = "Player component missing. See Console.";
+                yield break;
+            }
+            ApplySavedPlayer(loadedPlayer, pendingLoad);
+            pendingLoad = null;
+            UpdateRealmMusic();
+            yield return null; // Let the existing camera clamp select the saved area.
+        }
         ApplyAudio();
         yield return Slide(Vector2.zero, new Vector2(0f, HiddenY()), 1f, 0f);
         canvas.gameObject.SetActive(false);
         SettingsState.isOpen = false;
         SettingsState.quizUIOpen = false;
         startingMap = false;
+        ownsPause = false;
+        pauseVisible = false;
+        savedQuizOpen = false;
+        previousTimeScale = 1f;
+        LoadManager.loadSavedGame = false;
         busy = false;
     }
 
@@ -299,6 +347,7 @@ public sealed class SignalQuestBookUI : MonoBehaviour
         resumeLabel.text = inGame ? "Return to game" : "Back to cover";
         quitLabel.text = inGame ? "Quit to title" : "Quit game";
         pauseVisible = true;
+        RefreshSaveButtons(inGame);
         LoadPreferences();
         ApplyAudio();
         Cursor.visible = true;
@@ -349,6 +398,104 @@ public sealed class SignalQuestBookUI : MonoBehaviour
         ownsPause = false;
         pauseVisible = false;
         SceneManager.LoadScene(TitleScene);
+    }
+
+    private static string SavePath
+    {
+        get { return System.IO.Path.Combine(Application.persistentDataPath, "player.bin"); }
+    }
+
+    private void RefreshSaveButtons(bool inGame)
+    {
+        bool hasSave = System.IO.File.Exists(SavePath);
+        saveButton.interactable = inGame && FindAnyObjectByType<Player>() != null;
+        loadButton.interactable = hasSave;
+        saveStatus.text = !hasSave ? "No saved game yet."
+            : inGame ? "Save your position and progress." : "Load your saved quest.";
+    }
+
+    private void SaveGame()
+    {
+        if (busy || !pauseVisible || SceneManager.GetActiveScene().name != MapScene) return;
+        Player player = FindAnyObjectByType<Player>();
+        if (player == null) { saveStatus.text = "Player component not found."; return; }
+        try
+        {
+            // SaveSystem reads the Transform; use the current physics position.
+            Rigidbody2D body = player.GetComponent<Rigidbody2D>();
+            if (body != null)
+            {
+                Vector3 position = player.transform.position;
+                position.x = body.position.x;
+                position.y = body.position.y;
+                player.transform.position = position;
+                Physics2D.SyncTransforms();
+            }
+            player.SavePlayer();
+            loadButton.interactable = System.IO.File.Exists(SavePath);
+            saveStatus.text = loadButton.interactable ? "Game saved!" : "Save failed. See Console.";
+        }
+        catch (System.Exception exception)
+        {
+            saveStatus.text = "Save failed. See Console.";
+            Debug.LogException(exception, this);
+        }
+    }
+
+    private void LoadSavedGame()
+    {
+        if (busy || !pauseVisible) return;
+        if (!System.IO.File.Exists(SavePath))
+        {
+            loadButton.interactable = false;
+            saveStatus.text = "No saved game yet.";
+            return;
+        }
+        try
+        {
+            PlayerData data = SaveSystem.LoadPlayer();
+            if (!SavePositionIsValid(data))
+            {
+                saveStatus.text = "This save could not be loaded.";
+                return;
+            }
+            pendingLoad = data;
+            saveStatus.text = "Loading saved quest...";
+            BeginQuest(true);
+        }
+        catch (System.Exception exception)
+        {
+            pendingLoad = null;
+            saveStatus.text = "Load failed. See Console.";
+            Debug.LogException(exception, this);
+        }
+    }
+
+    private static bool SavePositionIsValid(PlayerData data)
+    {
+        if (data == null || data.position == null || data.position.Length < 3) return false;
+        for (int i = 0; i < 3; i++)
+            if (float.IsNaN(data.position[i]) || float.IsInfinity(data.position[i])) return false;
+        return true;
+    }
+
+    private static void ApplySavedPlayer(Player player, PlayerData data)
+    {
+        // Same stored fields and file format as the existing Player.LoadPlayer.
+        player.level = data.level;
+        player.health = data.health;
+        player.lessonPassed = data.lessonPassed != null ? (bool[])data.lessonPassed.Clone() : new bool[5];
+        player.unit1BossPassed = data.unit1BossPassed;
+        Vector3 position = new Vector3(data.position[0], data.position[1], data.position[2]);
+        player.transform.position = position;
+        Rigidbody2D body = player.GetComponent<Rigidbody2D>();
+        if (body != null)
+        {
+            body.position = new Vector2(position.x, position.y);
+            body.linearVelocity = Vector2.zero;
+            body.angularVelocity = 0f;
+        }
+        Physics2D.SyncTransforms();
     }
 
     private void QuitGame()
@@ -544,16 +691,24 @@ public sealed class SignalQuestBookUI : MonoBehaviour
     private void BuildPausePage()
     {
         Transform page = pauseRight.transform;
-        pauseTitle = Label("PauseHeading", page, 616f, 108f, 438f, 72f,
+        pauseTitle = Label("PauseHeading", page, 616f, 76f, 438f, 64f,
             "QUEST PAUSED", 30f, Ink, true, TextAlignmentOptions.Center);
-        pauseDescription = Label("PauseDescription", page, 636f, 208f, 398f, 110f,
+        pauseDescription = Label("PauseDescription", page, 636f, 164f, 398f, 84f,
             "", 25f, Ink, false, TextAlignmentOptions.Center);
-        Button resume = Button("Resume", page, 656f, 356f, 358f, 64f,
+        Button resume = Button("Resume", page, 656f, 280f, 358f, 60f,
             "Return to game", out resumeLabel, true);
         resume.onClick.AddListener(CloseBook);
-        Button quit = Button("QuitFromBook", page, 656f, 448f, 358f, 64f,
+        saveButton = Button("SaveGame", page, 656f, 370f, 169f, 56f,
+            "Save", out _, true);
+        saveButton.onClick.AddListener(SaveGame);
+        loadButton = Button("LoadGame", page, 845f, 370f, 169f, 56f,
+            "Load", out _, true);
+        loadButton.onClick.AddListener(LoadSavedGame);
+        Button quit = Button("QuitFromBook", page, 656f, 458f, 358f, 60f,
             "Quit to title", out quitLabel, true);
         quit.onClick.AddListener(QuitFromBook);
+        saveStatus = Label("SaveLoadStatus", page, 636f, 536f, 398f, 44f,
+            "", 18f, Ink, false, TextAlignmentOptions.Center);
     }
 
     private void LoadPreferences()
@@ -709,6 +864,7 @@ public sealed class SignalQuestBookUI : MonoBehaviour
         }
         if (grassMusicArea == null || neonMusicArea == null)
             Debug.LogWarning("Signal Quest music: keep the camera boxes named GrasslandCameraBounds and NeonCameraBounds.", this);
+        if (startingMap && pendingLoad != null) return;
         UpdateRealmMusic();
     }
 
