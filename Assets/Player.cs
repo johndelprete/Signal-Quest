@@ -21,6 +21,22 @@ public class Player : MonoBehaviour
         SaveSystem.SavePlayer(this);
     }
 
+    public bool[] lessonPassed = new bool[5];
+    public bool unit1BossPassed = false;
+
+public void MarkLessonPassed(int lessonNumber)
+{
+    if (lessonNumber < 1 || lessonNumber > lessonPassed.Length)
+        return;
+
+    lessonPassed[lessonNumber - 1] = true;
+}
+
+public void MarkUnit1BossPassed()
+{
+    unit1BossPassed = true;
+}
+
     public void LoadPlayer () {
         PlayerData data = SaveSystem.LoadPlayer();
 
@@ -36,5 +52,7 @@ public class Player : MonoBehaviour
         position.z = data.position[2];
         Debug.Log("Loading player to: " + position);
         transform.position = position;
+        lessonPassed = data.lessonPassed ?? new bool[5];
+        unit1BossPassed = data.unit1BossPassed;
     }
 }

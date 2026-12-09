@@ -1,36 +1,50 @@
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using System.Collections;
 
 public class MultipleChoiceQuizUI : MonoBehaviour
 {
-    [Header("Panel")]
+    [Header("Panels")]
     public GameObject questionPanel;
+    public GameObject feedbackPanel;
 
-    [Header("Text")]
+    [Header("Question Panel")]
     public TMP_Text questionText;
-    public TMP_Text feedbackText;
-    public TMP_Text studyText;
-
-    [Header("Buttons")]
     public Button[] answerButtons;
     public Button submitButton;
+
+    [Header("Feedback Panel")]
+    public TMP_Text feedbackQuestionText;
+    public TMP_Text resultText;
+    public TMP_Text explanationText;
+
+    [Header("Next Question")]
+    public SignalMultipleChoiceGenerator questionGenerator;
 
     private MultipleChoiceQuestion currentQuestion;
     private int selectedChoiceIndex = -1;
 
+    public TMP_Text finalScoreText;
+
+    void Start()
+    {
+        questionPanel.SetActive(false);
+        feedbackPanel.SetActive(false);
+        SettingsState.quizUIOpen = false;
+    }
+
     public void ShowQuestion(MultipleChoiceQuestion question)
     {
+        SettingsState.quizUIOpen = true;
         currentQuestion = question;
         selectedChoiceIndex = -1;
 
+        feedbackPanel.SetActive(false);
         questionPanel.SetActive(true);
 
-        questionText.text = question.questionText;
-        feedbackText.text = "";
-        studyText.text = "";
-        submitButton.interactable = false;
+        SetQuestionText(questionText, question.questionText);        submitButton.interactable = false;
+        finalScoreText.gameObject.SetActive(false);
 
         for (int i = 0; i < answerButtons.Length; i++)
         {
@@ -43,7 +57,7 @@ public class MultipleChoiceQuizUI : MonoBehaviour
                 TMP_Text buttonText =
                     answerButtons[i].GetComponentInChildren<TMP_Text>();
 
-                buttonText.text = question.choices[i].ToString();
+                buttonText.text = question.choices[i];
 
                 answerButtons[i].onClick.RemoveAllListeners();
                 answerButtons[i].onClick.AddListener(
@@ -57,9 +71,6 @@ public class MultipleChoiceQuizUI : MonoBehaviour
     {
         selectedChoiceIndex = index;
         submitButton.interactable = true;
-
-        feedbackText.text =
-            "Selected answer: " + currentQuestion.choices[index];
     }
 
     public void SubmitAnswer()
@@ -70,22 +81,106 @@ public class MultipleChoiceQuizUI : MonoBehaviour
         bool correct =
             selectedChoiceIndex == currentQuestion.correctChoiceIndex;
 
+        questionGenerator.RecordAnswer(correct);
+
+        ShowFeedback(correct);
+    }
+
+    void ShowFeedback(bool correct)
+    {
+        questionPanel.SetActive(false);
+        feedbackPanel.SetActive(true);
+
+        feedbackQuestionText.text = currentQuestion.questionText;
+
         if (correct)
         {
-            feedbackText.text = "Correct!";
-            studyText.text = "";
+            resultText.gameObject.SetActive(true);
+            resultText.text = "Correct!";
+
+            explanationText.gameObject.SetActive(false);
         }
         else
         {
-            feedbackText.text = "Not quite. " + currentQuestion.explanation;
-            studyText.text = "Study: " + currentQuestion.studyTip;
+            resultText.gameObject.SetActive(false);
+
+            explanationText.gameObject.SetActive(true);
+            explanationText.text = currentQuestion.explanation;
+
         }
 
-        submitButton.interactable = false;
+        if (questionGenerator.IsLastQuestion)
+{
+    finalScoreText.gameObject.SetActive(true);
+
+    if (questionGenerator.HasPassed)
+    {
+    finalScoreText.text =
+        "Quiz complete — you passed!\nScore: " +
+        questionGenerator.correctAnswers +
+        " / " +
+        questionGenerator.maxQuestions;
+
+    Player player = FindFirstObjectByType<Player>();
+
+    if (player != null)
+    {
+        player.MarkLessonPassed(questionGenerator.ActiveLesson);
+        SaveSystem.SavePlayer(player);
+    }
+    }
+    else
+    {
+        finalScoreText.text =
+            "Quiz complete.\nScore: " +
+            questionGenerator.correctAnswers +
+            " / " +
+            questionGenerator.maxQuestions +
+            "\nYou need at least " +
+            questionGenerator.passingScore +
+            " correct answers to pass.";
+    }
+}
+else
+{
+    finalScoreText.gameObject.SetActive(false);
+}
     }
 
-    public void CloseQuestion()
+void SetQuestionText(TMP_Text label, string text)
+{
+    label.text = text.Replace("\n", " ").Replace("\r", "");
+
+    Canvas.ForceUpdateCanvases();
+    label.ForceMeshUpdate();
+
+    if (label.textInfo.lineCount <= 1)
+{
+    // Horizontally centered, vertically centered.
+    label.alignment = TextAlignmentOptions.Center;
+}
+else
+{
+    // Horizontally centered, vertically at the top.
+    label.alignment = TextAlignmentOptions.Top;
+}
+}
+    public void NextQuestion()
+{
+    bool openedNextQuestion =
+        questionGenerator.OpenNextQuestion();
+
+    if (!openedNextQuestion)
     {
-        questionPanel.SetActive(false);
+        CloseQuestion();
     }
+}
+
+    public void CloseQuestion()
+{
+    SettingsState.quizUIOpen = false;
+
+    questionPanel.SetActive(false);
+    feedbackPanel.SetActive(false);
+}
 }
