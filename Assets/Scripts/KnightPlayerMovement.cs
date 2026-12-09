@@ -20,6 +20,11 @@ public class KnightPlayerMovementPlayerMovement : MonoBehaviour
     private string lastDirection = "Down";
     private float stepTimer = 0f;
 
+    // Both lesson and boss controllers already maintain quizUIOpen.
+    // Keep keyboard input available to the UI, while blocking world movement.
+    private bool MovementIsBlocked => SettingsState.quizUIOpen
+        || SettingsState.isOpen || Time.timeScale <= 0f;
+
     void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
@@ -29,6 +34,12 @@ public class KnightPlayerMovementPlayerMovement : MonoBehaviour
 
     void Update()
     {
+        if (MovementIsBlocked)
+        {
+            StopForUI();
+            return;
+        }
+
         movement = Vector2.zero;
         Keyboard keyboard = Keyboard.current;
 
@@ -75,9 +86,31 @@ public class KnightPlayerMovementPlayerMovement : MonoBehaviour
 
     void FixedUpdate()
     {
+        // Recheck here: a quiz can open after this script's Update ran,
+        // leaving an old movement vector queued for the next physics step.
+        if (MovementIsBlocked)
+        {
+            StopForUI();
+            return;
+        }
+
         Vector2 newPosition = rb.position
             + movement * Mathf.Max(0f, moveSpeed) * Time.fixedDeltaTime;
         rb.MovePosition(newPosition);
+    }
+
+    void StopForUI()
+    {
+        movement = Vector2.zero;
+        stepTimer = 0f;
+        if (rb != null)
+        {
+            rb.linearVelocity = Vector2.zero;
+            rb.angularVelocity = 0f;
+        }
+        if (animator != null) animator.speed = 1f;
+        PlayAnimation("Idle_" + lastDirection);
+        if (footstepAudio != null && footstepAudio.isPlaying) footstepAudio.Stop();
     }
 
     void PlayAnimation(string animationName)
