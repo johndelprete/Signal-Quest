@@ -26,6 +26,8 @@ The latest build of Unity for Mac, Windows, and Linux can be downloaded from the
 ### https://unity.com/products/unity-personal
 This current build of Signal Quest was developed in Unity editor 6000.6.0f1 but later versions should be compatible.
 
+Should also have a text or code editor installed, such as VS Code, to edit the C# files. 
+
 ## Installation
 Once Unity is installed on your computer, you are ready to start with the installation of the game.
 #### 1. Download the ZIP file of the repository and unzip the contents into a separate folder.
